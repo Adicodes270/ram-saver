@@ -37,6 +37,11 @@ BarWidget {
   property var unmeasured: []
   property var notes: ({})
   property string confirmPath: ""
+  property string cleanState: ""
+  property bool cleanNeedsSetup: false
+  property real cleanBeforeAvailable: 0
+  property real cleanDelta: 0
+  property bool cleanMeasurePending: false
 
   function close() { popupOpen = false }
 
@@ -130,6 +135,41 @@ BarWidget {
     scopes.forEach(function(s) { if (s.frozen) root.setFrozen(s, false) })
   }
 
+  function runCleanCommand(command) {
+    if (cleanProcess.running) return
+    cleanState = "running"
+    cleanDelta = 0
+    cleanMeasurePending = false
+    cleanBeforeAvailable = mem ? mem.available : 0
+    cleanProcess.stderrDone = false
+    cleanProcess.exited = false
+    cleanProcess.lastExitCode = 0
+    cleanProcess.lastStderr = ""
+    cleanProcess.command = command
+    cleanTimer.stop()
+    cleanProcess.running = true
+  }
+
+  function cleanRam() {
+    runCleanCommand(Model.cleanRamCommand())
+  }
+
+  function setupCleanRam() {
+    runCleanCommand(Model.setupCleanRamCommand())
+  }
+
+  function finishCleanRam() {
+    if (!cleanProcess.exited || !cleanProcess.stderrDone) return
+    var result = Model.cleanRamStatus(cleanProcess.lastExitCode, cleanProcess.lastStderr)
+    if (result === "done") cleanNeedsSetup = false
+    else if (result === "noAuth") cleanNeedsSetup = true
+    cleanMeasurePending = result === "done"
+    cleanState = result
+    meminfoFile.reload()
+    pressureFile.reload()
+    cleanTimer.restart()
+  }
+
   function sizeText(bytes, compact) {
     var parts = Model.bytesParts(bytes)
     return strings.t("size." + parts.unit + (compact ? "Short" : "")).arg(Commons.I18n.formatNumber(parts.value, parts.decimals))
@@ -152,6 +192,18 @@ BarWidget {
   readonly property string swapText: mem ? strings.t("summary.swap").arg(sizeText(mem.swapUsed)) : ""
   readonly property string frozenText: strings.tn("apps.frozen", frozenApps).arg(Commons.I18n.formatNumber(frozenApps))
 
+  readonly property string cleanStatusText: {
+    if (cleanState === "running") return strings.t("clean.running")
+    if (cleanState === "cancelled") return strings.t("clean.cancelled")
+    if (cleanState === "noAuth") return strings.t("clean.noAuth")
+    if (cleanState === "failed") return strings.t("clean.failed")
+    if (cleanState === "done")
+      return cleanDelta >= Model.MIB
+        ? strings.t("clean.freed").arg(sizeText(cleanDelta))
+        : strings.t("clean.done")
+    return ""
+  }
+
   readonly property string valueText: {
     if (!mem || labelMode === "Icon only") return ""
     if (labelMode === "Used percent") return percentText((1 - mem.available / mem.total) * 100, 0)
@@ -160,7 +212,18 @@ BarWidget {
 
   Commons.Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
 
-  FileView { id: meminfoFile; path: "/proc/meminfo"; printErrors: false }
+  FileView {
+    id: meminfoFile
+    path: "/proc/meminfo"
+    printErrors: false
+    onLoaded: {
+      if (!root.cleanMeasurePending) return
+      root.cleanMeasurePending = false
+      var after = Model.parseMeminfo(text())
+      root.cleanDelta = after && root.cleanBeforeAvailable > 0
+        ? Math.max(0, after.available - root.cleanBeforeAvailable) : 0
+    }
+  }
   FileView { id: pressureFile; path: "/proc/pressure/memory"; printErrors: false }
   // Loaded only once the card has been opened.
   FileView { id: zramFile; path: "/sys/block/zram0/mm_stat"; preload: false; printErrors: false }
@@ -186,6 +249,29 @@ BarWidget {
 
   Timer { id: confirmTimer; interval: 3000; onTriggered: root.confirmPath = "" }
   Timer { id: notesTimer; interval: 5000; onTriggered: root.notes = ({}) }
+  Timer { id: cleanTimer; interval: 5000; onTriggered: root.cleanState = "" }
+
+  Process {
+    id: cleanProcess
+    property bool stderrDone: false
+    property bool exited: false
+    property int lastExitCode: 0
+    property string lastStderr: ""
+    command: Model.cleanRamCommand()
+    stderr: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: {
+        cleanProcess.lastStderr = text
+        cleanProcess.stderrDone = true
+        root.finishCleanRam()
+      }
+    }
+    onExited: function(exitCode) {
+      cleanProcess.lastExitCode = exitCode
+      cleanProcess.exited = true
+      root.finishCleanRam()
+    }
+  }
 
   Process {
     id: listProcess
@@ -279,22 +365,59 @@ BarWidget {
         ColumnLayout {
           spacing: Style.space(4)
 
-          Label {
+          RowLayout {
             Layout.fillWidth: true
-            text: strings.t("title")
-            font.pixelSize: Style.font.subtitle
-            font.bold: true
+            spacing: Style.space(8)
+
+            ColumnLayout {
+              Layout.fillWidth: true
+              spacing: Style.space(4)
+
+              Label {
+                Layout.fillWidth: true
+                text: strings.t("title")
+                font.pixelSize: Style.font.subtitle
+                font.bold: true
+              }
+              Label { Layout.fillWidth: true; text: root.availableText }
+              Label {
+                readonly property real ratio: Model.parseZramRatio(zramFile.text())
+                Layout.fillWidth: true
+                opacity: 0.7
+                text: root.mem && ratio > 0
+                  ? strings.t("summary.swapRatio").arg(root.sizeText(root.mem.swapUsed)).arg(Commons.I18n.formatNumber(ratio, 1))
+                  : root.swapText
+              }
+              Label { Layout.fillWidth: true; opacity: 0.7; text: root.pressureText }
+            }
+
+            ColumnLayout {
+              Layout.alignment: Qt.AlignTop | Qt.AlignRight
+              spacing: Style.space(4)
+
+              RowButton {
+                Layout.alignment: Qt.AlignRight
+                bordered: true
+                iconText: root.cleanNeedsSetup ? "󰌆" : "󰃢"
+                text: strings.t(root.cleanNeedsSetup ? "action.setupCleanRam" : "action.cleanRam")
+                tooltipText: strings.t(root.cleanNeedsSetup ? "action.setupCleanRamTip" : "action.cleanRamTip")
+                enabled: root.cleanState !== "running"
+                onClicked: root.cleanNeedsSetup ? root.setupCleanRam() : root.cleanRam()
+              }
+
+              Label {
+                Layout.alignment: Qt.AlignRight
+                visible: root.cleanStatusText !== ""
+                horizontalAlignment: Text.AlignRight
+                font.pixelSize: Style.font.bodySmall
+                opacity: root.cleanState === "running" || root.cleanState === "cancelled" ? 0.7 : 1
+                color: root.cleanState === "failed" || root.cleanState === "noAuth"
+                  ? Commons.Color.urgent
+                  : root.cleanState === "done" ? Commons.Color.accent : Commons.Color.popups.text
+                text: root.cleanStatusText
+              }
+            }
           }
-          Label { Layout.fillWidth: true; text: root.availableText }
-          Label {
-            readonly property real ratio: Model.parseZramRatio(zramFile.text())
-            Layout.fillWidth: true
-            opacity: 0.7
-            text: root.mem && ratio > 0
-              ? strings.t("summary.swapRatio").arg(root.sizeText(root.mem.swapUsed)).arg(Commons.I18n.formatNumber(ratio, 1))
-              : root.swapText
-          }
-          Label { Layout.fillWidth: true; opacity: 0.7; text: root.pressureText }
 
           Label {
             Layout.fillWidth: true
