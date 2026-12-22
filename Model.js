@@ -27,6 +27,32 @@ var LIST_SCRIPT = ENTER_APP_SLICE
 // The kernel answers EAGAIN when it reclaims less than asked; that still helped.
 var TRIM_SCRIPT = ENTER_APP_SLICE + '{ printf "%s" "$2" > "$1/memory.reclaim"; } 2>/dev/null\nexit 0'
 
+var CLEAN_RAM_SCRIPT = 'if ! command -v sudo >/dev/null 2>&1; then\n'
+  + '  exit 126\n'
+  + 'fi\n'
+  + 'sync\n'
+  + 'printf "3\\n" | sudo -n /usr/bin/tee /proc/sys/vm/drop_caches >/dev/null'
+
+// Runs as root via pkexec once to allow only `/usr/bin/tee /proc/sys/vm/drop_caches`
+// without a password, then drops caches immediately.
+var SETUP_DROP_CACHES_SCRIPT = 'set -eu\n'
+  + 'case "${PKEXEC_UID:-}" in\n'
+  + '  ""|*[!0-9]*) echo "Invalid caller UID" >&2; exit 1 ;;\n'
+  + 'esac\n'
+  + 'user=$(id -un -- "$PKEXEC_UID")\n'
+  + 'case "$user" in\n'
+  + '  ""|root|*[!a-zA-Z0-9._-]*) echo "Invalid user" >&2; exit 1 ;;\n'
+  + 'esac\n'
+  + 'tmp=$(mktemp /etc/sudoers.d/.ram-saver-drop-caches.XXXXXX)\n'
+  + 'trap \'rm -f "$tmp"\' EXIT INT TERM\n'
+  + 'printf "%s ALL=(root) NOPASSWD: /usr/bin/tee /proc/sys/vm/drop_caches\\n" "$user" > "$tmp"\n'
+  + 'chmod 0440 "$tmp"\n'
+  + 'visudo -cf "$tmp" >/dev/null\n'
+  + 'mv -f "$tmp" /etc/sudoers.d/ram-saver-drop-caches\n'
+  + 'trap - EXIT INT TERM\n'
+  + 'sync\n'
+  + 'printf "3\\n" > /proc/sys/vm/drop_caches'
+
 function clampInt(value, min, max, fallback) {
   var n = Math.round(Number(value))
   if (value === null || value === "" || !isFinite(n)) return fallback
@@ -192,4 +218,22 @@ function thawAllCommands(scopes) {
   return scopes.filter(function(s) { return s.frozen })
     .map(function(s) { return freezeCommand(s.path, false) })
     .filter(function(c) { return c !== null })
+}
+
+function cleanRamCommand() {
+  return ["sh", "-c", CLEAN_RAM_SCRIPT]
+}
+
+function setupCleanRamCommand() {
+  return ["pkexec", "/bin/sh", "-c", SETUP_DROP_CACHES_SCRIPT]
+}
+
+// Distinguishes missing passwordless sudo from dismissed polkit prompts and
+// unexpected failures so the card can offer one-time setup when needed.
+function cleanRamStatus(exitCode, stderr) {
+  if (exitCode === 0) return "done"
+  var err = String(stderr || "")
+  if (exitCode === 126 && /dismiss|cancel/i.test(err)) return "cancelled"
+  if (exitCode === 126 || /sudo:.*(password|terminal|tty|not allowed)|a password is required/i.test(err)) return "noAuth"
+  return "failed"
 }

@@ -31,6 +31,7 @@ ratio, memory pressure, and the largest apps with their actions.
 | **Freeze / Thaw** | Pauses or resumes the whole app. A frozen app uses no CPU. Freezing frees little at once, so trim the app as well if you need the memory now. |
 | **Quit** | Click twice within 3 seconds. Asks the app to close with SIGTERM, so it can save. A frozen app is thawed first. |
 | **Thaw all** | Resumes every frozen app. Shown only when something is frozen. |
+| **Clean RAM** | Runs `sync` and drops Linux page, dentry, and inode caches (`/proc/sys/vm/drop_caches`). Uses passwordless `sudo -n` so it needs no prompt after a one-time **Set up** click. |
 
 After an action, the row shows how much its memory changed for a few seconds.
 
@@ -45,12 +46,36 @@ After an action, the row shows how much its memory changed for a few seconds.
   shells and programs running in it. Several windows of the same terminal are listed
   under the same name.
 
+### One-time permission for Clean RAM
+
+`omarchy plugin add` does not run install scripts, so the first time you click
+**Clean RAM** without permission configured, the button changes to **Set up**.
+Clicking **Set up** asks for your password once via `pkexec`, validates and writes
+`/etc/sudoers.d/ram-saver-drop-caches` (allowing only
+`/usr/bin/tee /proc/sys/vm/drop_caches` for your user), and immediately drops
+caches. Every future click runs with no prompt.
+
+You can also create the same rule manually:
+
+```bash
+printf '%s ALL=(root) NOPASSWD: /usr/bin/tee /proc/sys/vm/drop_caches\n' "$(id -un)" \
+  | sudo tee /etc/sudoers.d/ram-saver-drop-caches >/dev/null \
+  && sudo chmod 0440 /etc/sudoers.d/ram-saver-drop-caches \
+  && sudo visudo -cf /etc/sudoers.d/ram-saver-drop-caches
+```
+
+To revoke it later:
+
+```bash
+sudo rm -f /etc/sudoers.d/ram-saver-drop-caches
+```
+
 ## What it doesn't do
 
 - No automatic actions, network access, or telemetry.
-- No root access, cache dropping, or permanent memory limits.
-- No changes to zram or swappiness.
-- It acts only on `app-*.scope` units in your own `app.slice`, so it can't freeze
+- No permanent memory limits, background root daemons, or changes to zram or swappiness.
+- Only **Clean RAM** requests root (for writing `3` to `/proc/sys/vm/drop_caches` on click).
+- Per-app actions act only on `app-*.scope` units in your own `app.slice`, so they can't freeze
   the bar, Hyprland, portals, or the keyring.
 
 ## Requirements
