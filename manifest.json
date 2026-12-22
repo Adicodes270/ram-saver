@@ -1,0 +1,34 @@
+{
+  "schemaVersion": 1,
+  "id": "aditya27003.ram-saver",
+  "name": "RAM Saver",
+  "version": "1.0.0",
+  "author": "Aditya Kumar",
+  "license": "MIT",
+  "description": "Shows memory pressure early, with one-click manual actions on the apps using the most memory.",
+  "kinds": ["bar-widget"],
+  "entryPoints": { "barWidget": "BarWidget.qml" },
+  "barWidget": {
+    "displayName": "RAM Saver",
+    "description": "Available memory and memory pressure in the bar. Click to trim, freeze, or quit the apps using the most.",
+    "category": "System",
+    "allowMultiple": false,
+    "defaultSection": "right",
+    "defaults": {
+      "intervalMs": 5000,
+      "pressureLimit": 10,
+      "lowPercent": 10,
+      "label": "Available",
+      "minAppMiB": 20,
+      "maxRows": 8
+    },
+    "schema": [
+      { "key": "intervalMs", "type": "integer", "label": "Refresh interval (milliseconds)", "min": 2000, "max": 15000, "step": 1000, "defaultValue": 5000 },
+      { "key": "pressureLimit", "type": "integer", "label": "Memory pressure that warns (percent)", "min": 1, "max": 100, "step": 1, "defaultValue": 10 },
+      { "key": "lowPercent", "type": "integer", "label": "Available memory that warns (percent)", "min": 1, "max": 50, "step": 1, "defaultValue": 10 },
+      { "key": "label", "type": "enum", "label": "Bar label", "options": ["Available", "Used percent", "Icon only"], "defaultValue": "Available" },
+      { "key": "minAppMiB", "type": "integer", "label": "Hide apps smaller than (MiB)", "min": 0, "max": 1024, "step": 10, "defaultValue": 20 },
+      { "key": "maxRows", "type": "integer", "label": "Apps to list", "min": 1, "max": 12, "step": 1, "defaultValue": 8 }
+    ]
+  }
+}
