@@ -4,7 +4,7 @@ See memory pressure early in the [Omarchy](https://omarchy.org/) bar, and act on
 the apps using the most memory with one click. Every action is manual: RAM Saver
 never trims, freezes, or quits anything by itself.
 
-![The RAM Saver card: memory summary, and a list of apps with trim, freeze and quit buttons](preview.png)
+![RAM Saver: the card with a memory summary and a list of apps with trim, freeze and quit buttons, and the bar widget in each state](preview.png)
 
 *Screenshots use sample data and follow your Omarchy theme.*
 
