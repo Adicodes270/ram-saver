@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "aditya27003.ram-saver",
   "name": "RAM Saver",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "author": "Aditya Kumar",
   "license": "MIT",
   "description": "Shows memory pressure early, with one-click manual actions on the apps using the most memory.",

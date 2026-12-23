@@ -165,19 +165,25 @@ function unitName(path) {
   return isValidScopePath(path) ? path.split("/").pop() : null
 }
 
+// A command that hangs, say on a stalled user bus, is ended rather than left behind.
+function limited(seconds, command) {
+  return ["timeout", "--kill-after=5", String(seconds)].concat(command)
+}
+
+// systemctl waits for an app to stop, for 90 seconds by default.
 function systemctl(verb, path) {
   var unit = unitName(path)
-  return unit ? ["systemctl", "--user", verb, unit] : null
+  return unit ? limited(verb === "stop" ? 120 : 30, ["systemctl", "--user", verb, unit]) : null
 }
 
 function listCommand() {
-  return ["sh", "-c", LIST_SCRIPT]
+  return limited(10, ["sh", "-c", LIST_SCRIPT])
 }
 
 function trimCommand(path, memory) {
   var bytes = Math.floor(Number(memory) * TRIM_FRACTION)
   if (!isValidScopePath(path) || !isFinite(bytes) || bytes <= 0) return null
-  return ["sh", "-c", TRIM_SCRIPT, "sh", path, String(bytes)]
+  return limited(60, ["sh", "-c", TRIM_SCRIPT, "sh", path, String(bytes)])
 }
 
 function freezeCommand(path, freeze) {
@@ -188,8 +194,10 @@ function quitCommand(path) {
   return systemctl("stop", path)
 }
 
-function thawAllCommands(scopes) {
-  return scopes.filter(function(s) { return s.frozen })
-    .map(function(s) { return freezeCommand(s.path, false) })
-    .filter(function(c) { return c !== null })
+// One systemctl thaws the units in turn, and carries on past any that fail.
+function thawAllCommand(scopes) {
+  var units = scopes.filter(function(s) { return s.frozen })
+    .map(function(s) { return unitName(s.path) })
+    .filter(function(unit) { return unit !== null })
+  return units.length > 0 ? limited(60, ["systemctl", "--user", "thaw"].concat(units)) : null
 }

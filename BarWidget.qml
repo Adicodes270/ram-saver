@@ -127,7 +127,11 @@ BarWidget {
   }
 
   function thawAll() {
-    scopes.forEach(function(s) { if (s.frozen) root.setFrozen(s, false) })
+    if (thawAllProcess.running) return
+    var command = Model.thawAllCommand(scopes)
+    if (!command) return
+    thawAllProcess.command = command
+    thawAllProcess.running = true
   }
 
   function sizeText(bytes, compact) {
@@ -204,6 +208,12 @@ BarWidget {
         root.refreshList()
       }
     }
+  }
+
+  // Apps it couldn't thaw still show as frozen after the refresh.
+  Process {
+    id: thawAllProcess
+    onExited: root.broadcast("refreshList")
   }
 
   // Made per action, so a slow quit never holds up the other rows.
@@ -377,6 +387,7 @@ BarWidget {
             RowButton {
               bordered: true
               text: strings.t("action.thawAll")
+              enabled: !thawAllProcess.running
               onClicked: root.thawAll()
             }
           }

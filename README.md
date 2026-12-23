@@ -4,21 +4,27 @@ See memory pressure early in the [Omarchy](https://omarchy.org/) bar, and act on
 the apps using the most memory with one click. Every action is manual: RAM Saver
 never trims, freezes, or quits anything by itself.
 
-![RAM Saver](preview.png)
+![The RAM Saver card: memory summary, and a list of apps with trim, freeze and quit buttons](preview.png)
+
+*Screenshots use sample data and follow your Omarchy theme.*
 
 ## What it shows
 
 **In the bar:** available memory, colored by how tight things are.
 
-| Level | When (default settings) | Look |
-|---|---|---|
-| OK | Neither of the below | Normal bar color |
-| Warning | Some tasks stalled on memory 10% of the time, or less than 10% available | Dim accent color |
-| Critical | All tasks stalled 10% of the time, or less than 5% available | Urgent color |
+| | Level | When (default settings) | Look |
+|---|---|---|---|
+| ![OK](screenshots/bar-ok.png) | OK | Neither of the below | Normal bar color |
+| ![Warning](screenshots/bar-warning.png) | Warning | Some tasks stalled on memory 10% of the time, or less than 10% available | Dim accent color |
+| ![Critical](screenshots/bar-critical.png) | Critical | All tasks stalled 10% of the time, or less than 5% available | Urgent color |
 
 Levels come from the kernel's pressure figures (`/proc/pressure/memory`, 10-second
 average) and available memory. They ignore "used" memory, which includes cache the
-kernel can drop at any time. A snowflake means at least one app is frozen.
+kernel can drop at any time.
+
+A snowflake means at least one app is frozen:
+
+![Frozen](screenshots/bar-frozen.png)
 
 **In the card** (left click): available memory, swap used, the zram compression
 ratio, memory pressure, and the largest apps with their actions.
@@ -30,7 +36,7 @@ ratio, memory pressure, and the largest apps with their actions.
 | **Trim** | Asks the kernel to reclaim 40% of the app's memory. Idle pages move to swap (zram) and clean cache is dropped. No limit is left behind. The app may be briefly slower while it reads pages back. |
 | **Freeze / Thaw** | Pauses or resumes the whole app. A frozen app uses no CPU. Freezing frees little at once, so trim the app as well if you need the memory now. |
 | **Quit** | Click twice within 3 seconds. Asks the app to close with SIGTERM, so it can save. A frozen app is thawed first. |
-| **Thaw all** | Resumes every frozen app. Shown only when something is frozen. |
+| **Thaw all** | Resumes every frozen app with a single command. Shown only when something is frozen. |
 
 After an action, the row shows how much its memory changed for a few seconds.
 
@@ -105,6 +111,10 @@ lists the apps:
 - once when the widget loads, so an app frozen before a shell restart still shows
 - every 3 seconds while the card is open, and after each action
 - every 30 seconds while an app is frozen
+
+Every command has a time limit, so one that hangs is ended: 10 seconds to list apps,
+30 to freeze or thaw, 60 to trim or thaw all, and 120 to quit. **Thaw all** runs one
+`systemctl` however many apps are frozen, and never two at once.
 
 ## Security
 

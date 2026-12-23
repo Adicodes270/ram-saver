@@ -10,6 +10,10 @@ const M = vm.createContext({})
 vm.runInContext(read("Model.js").replace(/^\.pragma library$/m, ""), M)
 // Values from the vm have another realm's prototypes; compare plain copies.
 const plain = (v) => JSON.parse(JSON.stringify(v))
+const WIDGET = read("BarWidget.qml")
+const limit = (seconds) => ["timeout", "--kill-after=5", String(seconds)]
+// The shell script in a time-limited `sh -c` command.
+const script = (command) => plain(command)[limit(0).length + 2]
 
 const MIB = 1024 * 1024
 const FOOT = "app-graphical.slice/app-Hyprland-foot-ae4d101f.scope"
@@ -128,25 +132,40 @@ test("visibleScopes sorts, limits, always lists frozen, and can hold order", () 
 
 test("commands keep values out of the script and reject bad paths", () => {
   const trim = plain(M.trimCommand(CLAUDE, 1000))
-  assert.deepEqual(trim.slice(3), ["sh", CLAUDE, "400"])
-  assert.equal(trim[2], plain(M.trimCommand("app-other-1.scope", 99999))[2])
-  assert.ok(!trim[2].includes("gtk"))
-  assert.deepEqual(plain(M.freezeCommand(FOOT, true)), ["systemctl", "--user", "freeze", "app-Hyprland-foot-ae4d101f.scope"])
-  assert.deepEqual(plain(M.freezeCommand(FOOT, false)), ["systemctl", "--user", "thaw", "app-Hyprland-foot-ae4d101f.scope"])
-  assert.deepEqual(plain(M.quitCommand(CLAUDE)), ["systemctl", "--user", "stop", "app-Hyprland-gtk\\x2dlaunch-34ab1abd.scope"])
-  assert.equal(M.listCommand().length, 3)
+  assert.deepEqual(trim.slice(-3), ["sh", CLAUDE, "400"])
+  assert.equal(script(trim), script(M.trimCommand("app-other-1.scope", 99999)))
+  assert.ok(!script(trim).includes("gtk"))
+  assert.deepEqual(plain(M.freezeCommand(FOOT, true)), [...limit(30), "systemctl", "--user", "freeze", "app-Hyprland-foot-ae4d101f.scope"])
+  assert.deepEqual(plain(M.freezeCommand(FOOT, false)), [...limit(30), "systemctl", "--user", "thaw", "app-Hyprland-foot-ae4d101f.scope"])
+  assert.deepEqual(plain(M.quitCommand(CLAUDE)), [...limit(120), "systemctl", "--user", "stop", "app-Hyprland-gtk\\x2dlaunch-34ab1abd.scope"])
+  assert.deepEqual(plain(M.listCommand()).slice(0, -1), [...limit(10), "sh", "-c"])
   for (const bad of BAD_PATHS) {
     assert.equal(M.trimCommand(bad, 1000), null)
     assert.equal(M.freezeCommand(bad, true), null)
     assert.equal(M.quitCommand(bad), null)
   }
   for (const bad of [0, 1, -5, NaN, Infinity, "1; id"]) assert.equal(M.trimCommand(FOOT, bad), null)
-  assert.deepEqual(plain(M.thawAllCommands([
+})
+
+test("thaw all is one time-limited command, however many apps are frozen", () => {
+  assert.deepEqual(plain(M.thawAllCommand([
     { path: FOOT, frozen: true }, { path: CLAUDE, frozen: false }, { path: "../x", frozen: true }
-  ])), [["systemctl", "--user", "thaw", "app-Hyprland-foot-ae4d101f.scope"]])
+  ])), [...limit(60), "systemctl", "--user", "thaw", "app-Hyprland-foot-ae4d101f.scope"])
+  assert.equal(M.thawAllCommand([{ path: CLAUDE, frozen: false }, { path: "../x", frozen: true }]), null)
+
+  const many = M.parseScopes(Array.from({ length: 600 }, (_, i) => `app-many-${i}.scope\t1\t1\tx`).join("\n"))
+  const command = plain(M.thawAllCommand(many))
+  assert.equal(command.filter((arg) => arg === "systemctl").length, 1)
+  assert.equal(command.filter((arg) => arg.endsWith(".scope")).length, 500)
+})
+
+test("the widget thaws all with a single process, and never two at once", () => {
+  const body = /function thawAll\(\) \{([\s\S]*?)\n  \}/.exec(WIDGET)[1]
+  assert.match(body, /if \(thawAllProcess\.running\) return/)
+  assert.doesNotMatch(body, /forEach|setFrozen|act\(/)
 })
 
 test("the scripts are valid shell", () => {
-  execFileSync("sh", ["-n", "-c", M.listCommand()[2]])
-  execFileSync("sh", ["-n", "-c", M.trimCommand(FOOT, 1000)[2]])
+  execFileSync("sh", ["-n", "-c", script(M.listCommand())])
+  execFileSync("sh", ["-n", "-c", script(M.trimCommand(FOOT, 1000))])
 })
